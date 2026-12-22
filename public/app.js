@@ -144,7 +144,18 @@ function toast(message, kind = 'info') {
   setTimeout(() => el.remove(), 3100);
 }
 
-async function copyText(text, label = '内容') {
+function flashCopied(button) {
+  if (!button || button.dataset.copyFlash) return;
+  button.dataset.copyFlash = '1';
+  const original = button.textContent;
+  button.textContent = '已复制';
+  setTimeout(() => {
+    button.textContent = original;
+    delete button.dataset.copyFlash;
+  }, 1400);
+}
+
+async function copyText(text, label = '内容', button = null) {
   try {
     await navigator.clipboard.writeText(text);
     toast(`${label}已复制`, 'ok');
@@ -157,6 +168,7 @@ async function copyText(text, label = '内容') {
     area.remove();
     toast(`${label}已复制`, 'ok');
   }
+  flashCopied(button);
 }
 
 function openModal(html, extraClass = '') {
@@ -376,7 +388,7 @@ function renderNav() {
   if (user?.role === 'admin') links.push(['/admin', '管理后台']);
 
   const navHtml = links
-    .map(([p, label]) => `<a href="#${p}" class="nav-link ${path === p ? 'active' : ''}">${label}</a>`)
+    .map(([p, label]) => `<a href="#${p}" class="nav-link ${path === p ? 'active' : ''}"${path === p ? ' aria-current="page"' : ''}>${label}</a>`)
     .join('');
 
   const unread = Number(state.unreadNotifications || 0);
@@ -580,20 +592,20 @@ async function viewMarket(root) {
     </section>
 
     <section class="filter-bar">
-      <select data-filter="region">
+      <select data-filter="region" aria-label="按地区筛选">
         <option value="">全部地区</option>
         ${regions.map((r) => `<option value="${esc(r.code)}" ${filter.region === r.code ? 'selected' : ''}>${esc(regionCode(r))} · ${esc(r.name)} (~${r.latencyCnMs}ms)</option>`).join('')}
       </select>
-      <select data-filter="gpu">
+      <select data-filter="gpu" aria-label="按显卡筛选">
         <option value="">全部显卡</option>
         ${gpuModels.map((m) => `<option value="${esc(m.code)}" ${filter.gpu === m.code ? 'selected' : ''}>${esc(m.name)} ${m.vramGb}GB</option>`).join('')}
       </select>
-      <select data-filter="kind">
+      <select data-filter="kind" aria-label="按来源筛选">
         <option value="">全部来源</option>
         <option value="owned">自营节点</option>
         <option value="upstream">上游算力</option>
       </select>
-      <select data-filter="sort">
+      <select data-filter="sort" aria-label="排序方式">
         <option value="featured" ${filter.sort === 'featured' ? 'selected' : ''}>默认推荐（B300 优先）</option>
         <option value="price" ${filter.sort === 'price' ? 'selected' : ''}>价格从低到高</option>
         <option value="vram" ${filter.sort === 'vram' ? 'selected' : ''}>总显存从大到小</option>
@@ -1187,7 +1199,7 @@ async function viewOverseas(root) {
     toast('已将估算配置填入预约表单', 'ok');
   });
 
-  on('copy', (el) => copyText(el.dataset.text, el.dataset.label));
+  on('copy', (el) => copyText(el.dataset.text, el.dataset.label, el));
 
   on('deploy-template', (el) => {
     const tpl = templates.find((t) => t.code === el.dataset.code);
@@ -1827,7 +1839,7 @@ async function viewConsole(root) {
       },
     });
   });
-  on('copy', (el) => copyText(el.dataset.text, el.dataset.label));
+  on('copy', (el) => copyText(el.dataset.text, el.dataset.label, el));
   on('inst-detail', async (el) => {
     try {
       await openInstanceDetail(Number(el.dataset.id));
@@ -2186,7 +2198,7 @@ async function viewWallet(root) {
         <div class="corp-transfer-box">
           <div class="section-label">低余额预警阈值（防 B300 整机意外中断）</div>
           <div class="redeem-row" style="margin-top:6px">
-            <input id="alert-threshold-input" type="number" min="0" max="1000000" step="10" value="${w.lowBalanceAlertMicro ? yuan(w.lowBalanceAlertMicro) : '0'}" placeholder="0 表示关闭，如 500">
+            <input id="alert-threshold-input" type="number" min="0" max="1000000" step="10" value="${w.lowBalanceAlertMicro ? yuan(w.lowBalanceAlertMicro) : '0'}" placeholder="0 表示关闭，如 500" aria-label="低余额预警阈值（元）">
             <button class="btn btn-ghost" data-action="save-alert-threshold">保存阈值</button>
           </div>
           <p class="muted small" style="margin-top:6px">当余额低于此金额（元）时，控制台将高亮提示并发送站内预警消息。</p>
@@ -2199,7 +2211,7 @@ async function viewWallet(root) {
       <section class="panel recharge-panel">
         <h3>充值</h3>
         <div class="amount-chips">${quickAmounts.map((v) => `<button class="chip" data-action="quick-amount" data-value="${v}">¥${v.toLocaleString('zh-CN')}</button>`).join('')}</div>
-        <label class="field"><span>充值金额（元）</span><input id="recharge-amount" type="number" min="1" step="1" value="100" placeholder="最低 1 元，对公最低 100 元"></label>
+        <label class="field"><span>充值金额（元）</span><input id="recharge-amount" type="number" min="1" step="1" value="100" placeholder="最低 1 元，对公最低 100 元" aria-label="充值金额（元）"></label>
         <div class="channel-row">
           <label class="channel"><input type="radio" name="pay-channel" value="alipay" checked><span>支付宝</span></label>
           <label class="channel"><input type="radio" name="pay-channel" value="wechat"><span>微信支付</span></label>
@@ -2207,7 +2219,7 @@ async function viewWallet(root) {
         </div>
         <button class="btn btn-primary btn-block" data-action="create-payment">发起充值</button>
         <div class="redeem-row">
-          <input id="redeem-code" placeholder="输入兑换码" maxlength="24" autocomplete="off">
+          <input id="redeem-code" placeholder="输入兑换码" maxlength="24" autocomplete="off" aria-label="兑换码">
           <button class="btn btn-ghost" data-action="redeem">兑换</button>
         </div>
         <p class="hint">人民币收款 · 演示环境提供模拟支付 · 充值到账后可申请国内增值税发票</p>
@@ -2396,12 +2408,27 @@ function viewLogin(root, mode = 'login') {
           ${tabs.map(([key, label]) => `<button class="${mode === key ? 'active' : ''}" data-action="auth-tab" data-mode="${key}">${label}</button>`).join('')}
         </div>
         ${formHtml}
-        <div class="auth-hint">演示账号：普通用户 13900000000 / demo1234<br>管理员 13800000000 / admin123<br>验证码登录：演示环境固定 000000，新手机号自动注册</div>
+        <div class="auth-hint">
+          <div>演示账号：普通用户 13900000000 / demo1234 · 管理员 13800000000 / admin123<br>验证码登录：演示环境固定 000000，新手机号自动注册</div>
+          ${mode !== 'sms' ? `<div class="demo-fill-row"><button type="button" class="btn btn-ghost btn-sm" data-action="fill-login" data-role="user">填入演示用户</button><button type="button" class="btn btn-ghost btn-sm" data-action="fill-login" data-role="admin">填入管理员</button></div>` : ''}
+        </div>
       </div>
     </div>`;
 
   const sendBtn = root.querySelector('#sms-send-btn');
   if (sendBtn) sendBtn.addEventListener('click', sendSms);
+
+  on('fill-login', (el) => {
+    const isAdmin = el.dataset.role === 'admin';
+    const form = root.querySelector('form');
+    const phoneInput = root.querySelector('input[name="phone"]');
+    const passwordInput = root.querySelector('input[name="password"]');
+    if (phoneInput) phoneInput.value = isAdmin ? '13800000000' : '13900000000';
+    if (passwordInput) passwordInput.value = isAdmin ? 'admin123' : 'demo1234';
+    clearFieldErrors(form);
+    clearFormError(form);
+    passwordInput?.focus();
+  });
 
   root.querySelectorAll('.auth-card input').forEach((input) => {
     input.addEventListener('input', () => {
@@ -2907,8 +2934,8 @@ async function loadAdminTab(tab) {
         <div class="panel-head"><h3>充值订单</h3><span class="muted small">共 ${payments.length} 笔</span></div>
         <div class="toolbar">
           <div class="toolbar-left">
-            <input id="pay-search" class="search-input" type="search" placeholder="搜索手机号 / 支付单号">
-            <select id="pay-status">
+            <input id="pay-search" class="search-input" type="search" placeholder="搜索手机号 / 支付单号" aria-label="搜索手机号或支付单号">
+            <select id="pay-status" aria-label="按状态筛选充值订单">
               <option value="">全部状态</option>
               <option value="pending">待支付</option>
               <option value="paid">已到账</option>
@@ -3182,7 +3209,7 @@ document.addEventListener('submit', async (event) => {
   if (handler) await handler(form);
 });
 
-on('copy', (el) => copyText(el.dataset.text, el.dataset.label));
+on('copy', (el) => copyText(el.dataset.text, el.dataset.label, el));
 on('open-notifications', () => openNotificationsModal().catch((err) => toast(err.message, 'bad')));
 
 on('logout', () => {
