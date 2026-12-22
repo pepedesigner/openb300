@@ -161,8 +161,20 @@ async function copyText(text, label = '内容') {
 
 function openModal(html, extraClass = '') {
   const root = document.getElementById('modal-root');
+  const previousFocus = document.activeElement;
   root.innerHTML = `<dialog class="modal-dialog modal ${extraClass}" closedby="any">${html}</dialog>`;
   const dialog = root.querySelector('dialog');
+  dialog.setAttribute('aria-modal', 'true');
+  const titleEl = dialog.querySelector('.modal-head h3');
+  if (titleEl) {
+    if (!titleEl.id) titleEl.id = `modal-title-${Date.now()}`;
+    dialog.setAttribute('aria-labelledby', titleEl.id);
+  } else {
+    dialog.setAttribute('aria-label', '对话框');
+  }
+  dialog.querySelectorAll('.modal-x').forEach((btn) => {
+    if (!btn.hasAttribute('aria-label')) btn.setAttribute('aria-label', '关闭');
+  });
 
   function close() {
     if (dialog.open) dialog.close();
@@ -177,6 +189,9 @@ function openModal(html, extraClass = '') {
 
   dialog.addEventListener('close', () => {
     dialog.remove();
+    if (previousFocus && previousFocus.isConnected && typeof previousFocus.focus === 'function') {
+      previousFocus.focus();
+    }
   });
 
   if (!('closedBy' in HTMLDialogElement.prototype)) {
@@ -213,6 +228,98 @@ function confirmModal({ title, message, confirmText = '确认', danger = false, 
       btn.disabled = false;
     }
   });
+}
+
+function setFieldError(input, message) {
+  if (!input) return;
+  const field = input.closest('.field') || input.parentElement;
+  if (!field) return;
+  let el = field.querySelector('.field-error');
+  if (!message) {
+    if (el) el.remove();
+    input.classList.remove('is-invalid');
+    input.removeAttribute('aria-invalid');
+    return;
+  }
+  if (!el) {
+    el = document.createElement('div');
+    el.className = 'field-error';
+    field.appendChild(el);
+  }
+  el.textContent = message;
+  input.classList.add('is-invalid');
+  input.setAttribute('aria-invalid', 'true');
+}
+
+function clearFieldErrors(scope) {
+  if (!scope) return;
+  scope.querySelectorAll('.field-error').forEach((el) => el.remove());
+  scope.querySelectorAll('.is-invalid').forEach((el) => {
+    el.classList.remove('is-invalid');
+    el.removeAttribute('aria-invalid');
+  });
+}
+
+function showFormError(scope, message) {
+  if (!scope) return;
+  let box = scope.querySelector('.form-error');
+  if (!box) {
+    box = document.createElement('div');
+    box.className = 'form-error';
+    box.setAttribute('role', 'alert');
+    const anchor = scope.querySelector('.modal-actions') || scope.querySelector('form button[type="submit"]') || scope.lastElementChild;
+    if (anchor && anchor.parentNode) anchor.parentNode.insertBefore(box, anchor);
+    else scope.appendChild(box);
+  }
+  box.textContent = message;
+}
+
+function clearFormError(scope) {
+  if (!scope) return;
+  const box = scope.querySelector('.form-error');
+  if (box) box.remove();
+}
+
+function enhanceTableScroll() {
+  document.querySelectorAll('.table-wrap').forEach((wrap) => {
+    const scrollable = wrap.scrollWidth > wrap.clientWidth + 2;
+    wrap.classList.toggle('is-scrollable', scrollable);
+    if (scrollable) {
+      if (!wrap.hasAttribute('tabindex')) wrap.setAttribute('tabindex', '0');
+      wrap.setAttribute('role', 'region');
+      wrap.setAttribute('aria-label', '可横向滚动的表格');
+      const atEnd = wrap.scrollLeft + wrap.clientWidth >= wrap.scrollWidth - 2;
+      wrap.classList.toggle('is-at-end', atEnd);
+    } else {
+      wrap.classList.remove('is-at-end');
+    }
+  });
+}
+
+function initTableScrollEnhance() {
+  let scheduled = false;
+  const schedule = () => {
+    if (scheduled) return;
+    scheduled = true;
+    requestAnimationFrame(() => {
+      scheduled = false;
+      enhanceTableScroll();
+    });
+  };
+  const observer = new MutationObserver(schedule);
+  for (const id of ['app', 'modal-root']) {
+    const node = document.getElementById(id);
+    if (node) observer.observe(node, { childList: true, subtree: true });
+  }
+  document.addEventListener('scroll', (event) => {
+    const target = event.target;
+    if (target instanceof Element && target.classList.contains('table-wrap')) {
+      const atEnd = target.scrollLeft + target.clientWidth >= target.scrollWidth - 2;
+      target.classList.toggle('is-at-end', atEnd);
+    }
+  }, true);
+  window.addEventListener('resize', schedule);
+  schedule();
 }
 
 function currentPath() {
@@ -694,6 +801,7 @@ async function openRentModal(o, preset = {}) {
 
   const confirmBtn = modal.el.querySelector('#rent-confirm');
   confirmBtn.addEventListener('click', async () => {
+    clearFormError(modal.el);
     confirmBtn.disabled = true;
     confirmBtn.textContent = '正在调度节点…';
     try {
@@ -713,13 +821,14 @@ async function openRentModal(o, preset = {}) {
         refreshConsole().catch(() => {});
       }, 2200);
     } catch (err) {
-      toast(err.message, 'bad');
       if (err.code === 'OFFERING_NOT_FOUND') {
         state.catalog = null;
         modal.close();
+        toast(err.message, 'bad');
         navigate('/market');
         return;
       }
+      showFormError(modal.el, err.message);
       confirmBtn.disabled = false;
       confirmBtn.textContent = '确认租用';
     }
@@ -892,7 +1001,7 @@ async function viewOverseas(root) {
           <h3>企业出海 / B300 集群定制预约</h3>
           <span class="muted small">支持对公月结 · 专属专线 · 增值税专票</span>
         </div>
-        <form data-form="inquiry">
+        <form data-form="inquiry" novalidate>
           <div class="form-grid">
             <label class="field"><span>企业 / 团队名称</span><input name="company" maxlength="80" placeholder="例如：星海智算科技" required></label>
             <label class="field"><span>联系人</span><input name="contactName" maxlength="40" placeholder="您的称呼" required></label>
@@ -1132,6 +1241,8 @@ async function viewOverseas(root) {
   });
 
   onForm('inquiry', async (form) => {
+    clearFieldErrors(form);
+    clearFormError(form);
     const fd = new FormData(form);
     const btn = form.querySelector('button[type="submit"]');
     if (btn) btn.disabled = true;
@@ -1158,7 +1269,7 @@ async function viewOverseas(root) {
         btn.disabled = false;
       }
     } catch (err) {
-      toast(err.message, 'bad');
+      showFormError(form, err.message);
       if (btn) btn.disabled = false;
     }
   });
@@ -1994,9 +2105,13 @@ async function viewWallet(root) {
 
   on('redeem', async () => {
     const input = document.getElementById('redeem-code');
+    const panel = document.querySelector('.recharge-panel');
+    clearFieldErrors(panel);
+    clearFormError(panel);
     const code = input ? input.value.trim() : '';
     if (!code) {
-      toast('请输入兑换码', 'warn');
+      setFieldError(input, '请输入兑换码');
+      input?.focus();
       return;
     }
     try {
@@ -2004,7 +2119,7 @@ async function viewWallet(root) {
       toast(`兑换成功，到账 ¥${yuan(result.amountMicro)}`, 'ok');
       await viewWallet(document.getElementById('app'));
     } catch (err) {
-      toast(err.message, 'bad');
+      showFormError(panel, err.message);
     }
   });
   on('quick-amount', (el) => {
@@ -2013,18 +2128,22 @@ async function viewWallet(root) {
   });
   on('create-payment', async () => {
     const input = document.getElementById('recharge-amount');
+    const panel = document.querySelector('.recharge-panel');
+    clearFieldErrors(panel);
+    clearFormError(panel);
     const amount = input ? input.value.trim() : '';
     const channelEl = document.querySelector('input[name="pay-channel"]:checked');
     const channel = channelEl ? channelEl.value : 'alipay';
     if (!amount || Number(amount) < 1) {
-      toast('请输入至少 1 元的充值金额', 'warn');
+      setFieldError(input, '请输入至少 1 元的充值金额');
+      input?.focus();
       return;
     }
     try {
       const payment = await api('/api/wallet/payments', { method: 'POST', body: { amountYuan: amount, channel } });
       openPayModal(payment);
     } catch (err) {
-      toast(err.message, 'bad');
+      showFormError(panel, err.message);
     }
   });
 
@@ -2166,8 +2285,12 @@ function viewLogin(root, mode = 'login') {
     const phoneInput = root.querySelector('input[name="phone"]');
     const codeInput = root.querySelector('input[name="code"]');
     const phone = phoneInput ? phoneInput.value.trim() : '';
+    const form = root.querySelector('form');
+    clearFieldErrors(form);
+    clearFormError(form);
     if (!/^1[3-9]\d{9}$/.test(phone)) {
-      toast('请输入正确的 11 位手机号', 'warn');
+      setFieldError(phoneInput, '请输入正确的 11 位手机号');
+      phoneInput?.focus();
       return;
     }
     try {
@@ -2175,24 +2298,30 @@ function viewLogin(root, mode = 'login') {
       if (codeInput) codeInput.value = data.code;
       toast(`演示验证码：${data.code}，已自动填入`, 'ok');
     } catch (err) {
-      toast(err.message, 'bad');
+      showFormError(form, err.message);
     }
   };
 
   onForm('auth', async (form) => {
+    clearFieldErrors(form);
+    clearFormError(form);
     const fd = new FormData(form);
+    const phoneInput = form.querySelector('input[name="phone"]');
     const phone = String(fd.get('phone') || '').trim();
     const btn = form.querySelector('button[type="submit"]');
     if (!/^1[3-9]\d{9}$/.test(phone)) {
-      toast('请输入正确的 11 位手机号', 'warn');
+      setFieldError(phoneInput, '请输入正确的 11 位手机号');
+      phoneInput?.focus();
       return;
     }
 
     if (mode === 'sms') {
+      const codeInput = form.querySelector('input[name="code"]');
       const code = String(fd.get('code') || '').trim();
       const inviteCode = String(fd.get('inviteCode') || '').trim();
       if (code.length !== 6) {
-        toast('请输入 6 位验证码', 'warn');
+        setFieldError(codeInput, '请输入 6 位验证码');
+        codeInput?.focus();
         return;
       }
       if (btn) btn.disabled = true;
@@ -2204,16 +2333,18 @@ function viewLogin(root, mode = 'login') {
         toast(data.registered ? '已自动注册并登录' : '登录成功', 'ok');
         navigate('/market');
       } catch (err) {
-        toast(err.message, 'bad');
+        showFormError(form, err.message);
         if (btn) btn.disabled = false;
       }
       return;
     }
 
+    const passwordInput = form.querySelector('input[name="password"]');
     const password = String(fd.get('password') || '');
     const inviteCode = String(fd.get('inviteCode') || '').trim();
     if (password.length < 6) {
-      toast('密码至少 6 位', 'warn');
+      setFieldError(passwordInput, '密码至少 6 位');
+      passwordInput?.focus();
       return;
     }
     if (btn) btn.disabled = true;
@@ -2228,7 +2359,7 @@ function viewLogin(root, mode = 'login') {
       toast(mode === 'login' ? '登录成功' : '注册成功，已自动登录', 'ok');
       navigate('/market');
     } catch (err) {
-      toast(err.message, 'bad');
+      showFormError(form, err.message);
       if (btn) btn.disabled = false;
     }
   });
@@ -2240,7 +2371,7 @@ function viewLogin(root, mode = 'login') {
   ];
   const inviteField = `<label class="field"><span>邀请码（选填，新注册立赠 ¥20 出海算力金）</span><input name="inviteCode" maxlength="16" value="${esc(refFromUrl)}" placeholder="例如：OB3DEMO8"></label>`;
   const formHtml = mode === 'sms'
-    ? `<form data-form="auth">
+    ? `<form data-form="auth" novalidate>
          <label class="field"><span>手机号</span><input name="phone" type="tel" placeholder="11 位手机号" maxlength="11" autocomplete="tel" required></label>
          <label class="field"><span>验证码</span>
            <div class="code-row">
@@ -2251,7 +2382,7 @@ function viewLogin(root, mode = 'login') {
          ${inviteField}
          <button class="btn btn-primary btn-block" type="submit">登录 / 注册</button>
        </form>`
-    : `<form data-form="auth">
+    : `<form data-form="auth" novalidate>
          <label class="field"><span>手机号</span><input name="phone" type="tel" placeholder="11 位手机号" maxlength="11" autocomplete="username" required></label>
          <label class="field"><span>密码</span><input name="password" type="password" placeholder="至少 6 位" minlength="6" autocomplete="${mode === 'login' ? 'current-password' : 'new-password'}" required></label>
          ${mode === 'register' ? inviteField : ''}
@@ -2271,6 +2402,13 @@ function viewLogin(root, mode = 'login') {
 
   const sendBtn = root.querySelector('#sms-send-btn');
   if (sendBtn) sendBtn.addEventListener('click', sendSms);
+
+  root.querySelectorAll('.auth-card input').forEach((input) => {
+    input.addEventListener('input', () => {
+      setFieldError(input, '');
+      clearFormError(root.querySelector('form'));
+    });
+  });
 }
 
 /* ---------- Admin ---------- */
@@ -3065,6 +3203,15 @@ setInterval(() => {
 }, 3000);
 
 async function boot() {
+  document.addEventListener('input', (event) => {
+    const input = event.target;
+    if (input instanceof HTMLElement && input.classList.contains('is-invalid')) {
+      setFieldError(input, '');
+      const scope = input.closest('form, .modal, .panel');
+      if (scope) clearFormError(scope);
+    }
+  });
+  initTableScrollEnhance();
   if (state.token) {
     try {
       await refreshMe();
