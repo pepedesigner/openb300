@@ -273,7 +273,8 @@ function renderNav() {
     .join('');
 
   const unread = Number(state.unreadNotifications || 0);
-  const notifBtn = `<button class="btn btn-ghost btn-sm notif-btn" data-action="open-notifications">消息${unread > 0 ? `<span class="notif-dot">${unread > 99 ? '99+' : unread}</span>` : ''}</button>`;
+  const bellIcon = '<svg class="notif-icon" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>';
+  const notifBtn = `<button class="btn btn-ghost btn-sm notif-btn" data-action="open-notifications" aria-label="消息通知" title="消息通知">${bellIcon}${unread > 0 ? `<span class="notif-dot">${unread > 99 ? '99+' : unread}</span>` : ''}</button>`;
   const rightHtml = user
     ? `<div class="nav-user">
          ${notifBtn}
